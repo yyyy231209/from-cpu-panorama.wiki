@@ -1,23 +1,22 @@
-# RK3588 CPU 全景拼接 · Wiki
+# RK3588 CPU 全景拼接
 
-> **Panorama Stitching Evolution Gen1 — Pure CPU Warp + NPU Detection**
-> 多路相机 → CPU 图像变换与拼接 → NPU 裂缝检测（YOLOv8），纯 CPU 实现全景、NPU 做检测。
+> 演进序列第 1 代：多路相机经过 CPU 图像变换与拼接，再由 NPU 运行 YOLOv8 裂缝检测。
 
 ---
 
-## 这是什么 / What This Is
+## 项目说明
 
-本仓库是 RK3588 全景拼接**演进序列的第 1 代**：在不依赖 GPU/RGA 硬件加速的前提下，用纯 CPU 完成图像单应变换与拼接（`cv::remap` + 逐像素归属融合），拼接结果经 RGA 硬件缩放后送入 RK3588 三核 NPU 跑 YOLOv8 裂缝检测，最终以 HTTP MJPEG 流（8080 端口）对外输出。
+本仓库是 RK3588 全景拼接演进序列的第 1 代：在不依赖 GPU/RGA 硬件加速的前提下，用纯 CPU 完成图像单应变换与拼接（`cv::remap` + 逐像素归属融合），拼接结果经 RGA 硬件缩放后送入 RK3588 三核 NPU 跑 YOLOv8 裂缝检测，最终以 HTTP MJPEG 流（8080 端口）对外输出。
 
 | 代际 | 仓库 | 拼接实现 | 说明 |
 |---|---|---|---|
-| 第 1 代 | **本仓库** | 纯 CPU warp | 性能基线，最容易理解 |
+| 第 1 代 | **本仓库** | 纯 CPU warp | 性能基线 |
 | 第 2 代 | `to-gpu-panorama` | Mali GPU OpenCL warp | 引入 GPU 加速 |
 | 第 3 代 | `zero-copy-vpu-gpu-rga-stitch` | GPU warp + RGA 混合 | 零拷贝、四路实时 |
 
 ---
 
-## 架构概览 / Architecture
+## 架构概览
 
 ```
  +-----------+    +-----------+    +-----------+    +-----------+
@@ -45,19 +44,19 @@
                 MjpegStreamer (HTTP :8080)
 ```
 
-**数据流 / Data flow**
+数据流：
 
-1. **采集 / Capture** — 4 个 `worker_cpu` 线程通过 V4L2 `mmap` 采集 320×240 MJPEG 帧，`cv::imdecode` 解码后推入各自的 `SingleQueue`。
-2. **拼接 / Stitch** — 拼接线程从 4 个队列各取一帧，调用 `stitch_four_cpu()` 完成 CPU 全景拼接（`cv::remap` + owner map 逐像素归属）。
-3. **缩放 / Resize** — 全景画布填充为正方形，经 RGA `imresize` 缩放到模型输入尺寸，写入 NPU 队列的共享 buffer。
-4. **推理 / Inference** — 3 个 `worker_npu` 线程用 RKNN YOLOv8 做裂缝检测，并用 RGA `imfill` 画出检测框。
-5. **输出 / Output** — 主循环取出就绪 buffer，RGA `imcopy` + 颜色转换后叠加 FPS，推给 MJPEG 流（HTTP 8080）。
+1. **采集** — 4 个 `worker_cpu` 线程通过 V4L2 `mmap` 采集 320×240 MJPEG 帧，`cv::imdecode` 解码后推入各自的 `SingleQueue`。
+2. **拼接** — 拼接线程从 4 个队列各取一帧，调用 `stitch_four_cpu()` 完成 CPU 全景拼接（`cv::remap` + owner map 逐像素归属）。
+3. **缩放** — 全景画布填充为正方形，经 RGA `imresize` 缩放到模型输入尺寸，写入 NPU 队列的共享 buffer。
+4. **推理** — 3 个 `worker_npu` 线程用 RKNN YOLOv8 做裂缝检测，并用 RGA `imfill` 画出检测框。
+5. **输出** — 主循环取出就绪 buffer，RGA `imcopy` + 颜色转换后叠加 FPS，推给 MJPEG 流（HTTP 8080）。
 
 拼接本身是**纯 CPU** 的——这是与第 2 代（GPU warp）、第 3 代（GPU+RGA 零拷贝）的本质区别；GPU/RGA 只负责缩放、格式转换等辅助环节。
 
 ---
 
-## 快速开始 / Quick Start
+## 构建与运行
 
 构建与运行以仓库 `README.md` 为准，核心步骤：
 
@@ -87,7 +86,7 @@ g++ -std=c++17 -O2 test_model.cpp postprocess_crack.cpp \
 
 ---
 
-## 关键文件 / Key Files
+## 关键文件
 
 | 文件 | 作用 |
 |---|---|
@@ -106,13 +105,13 @@ g++ -std=c++17 -O2 test_model.cpp postprocess_crack.cpp \
 
 ---
 
-## 相关仓库 / Related
+## 相关仓库
 
 - `to-gpu-panorama` — 第 2 代 GPU warp
 - `zero-copy-vpu-gpu-rga-stitch` — 第 3 代零拷贝
 
 ---
 
-## 许可 / License
+## 许可
 
 MIT。其中 `rknn_api.h` 等为 Rockchip SDK 版权头（vendored SDK），`stb_image` 为 Sean Barrett 公有领域单头库，详见 `README.md` 与 `LICENSE`。
